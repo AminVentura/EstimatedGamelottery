@@ -7,6 +7,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 // ─── CONFIGURACIÓN ────────────────────────────────────────────────────────────
 const BASE_URL = 'https://www.prediccionloteria.com';
@@ -46,10 +47,18 @@ const PAGE_CONFIG = {
 const DEFAULT_CONFIG = { priority: '0.5', changefreq: 'monthly' };
 // ──────────────────────────────────────────────────────────────────────────────
 
+// lastmod = fecha del último commit que tocó el archivo. La fecha de modificación del disco no
+// sirve: un clon o un worktree nuevo pone la fecha de hoy a todas las páginas, y Google deja de
+// fiarse del sitemap si todas «cambian» el mismo día. Con cambios sin commit, cuenta hoy.
 function getLastMod(filePath) {
+  const git = (args) => execFileSync('git', args, { cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   try {
-    const stat = fs.statSync(filePath);
-    return stat.mtime.toISOString().split('T')[0];
+    if (git(['status', '--porcelain', '--', filePath])) return TODAY;
+    const fecha = git(['log', '-1', '--format=%cs', '--', filePath]);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return fecha;
+  } catch { /* sin git: se usa la fecha del disco */ }
+  try {
+    return fs.statSync(filePath).mtime.toISOString().split('T')[0];
   } catch {
     return TODAY;
   }
