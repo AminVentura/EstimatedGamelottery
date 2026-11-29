@@ -9,11 +9,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bloqueUltimosSorteos } from './lib/ultimos-sorteos.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SITIO = path.join(__dirname, '..', 'sitio');
 const HOY = new Date().toLocaleDateString('sv-SE'); // AAAA-MM-DD en hora local
 const SIN_RED = process.argv.includes('--sin-red');
+// Último sorteo válido de cada juego, para la tabla de la portada. Lo rellena cada descarga.
+const ULTIMOS = {};
+const dos = (x) => String(x).padStart(2, '0');
 
 // ───────────────────────── utilidades ─────────────────────────
 const nf0 = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 0 });
@@ -227,6 +231,7 @@ async function powerball() {
   const blancos = Array(69).fill(0), rojos = Array(26).fill(0);
   for (const d of draws) { d.n.slice(0, 5).forEach((x) => blancos[x - 1]++); rojos[d.n[5] - 1]++; }
   const ult = draws.slice(0, 12).map((d) => [d.f, d.n.slice(0, 5).map((x) => String(x).padStart(2, '0')).join(' '), String(d.n[5]).padStart(2, '0')]);
+  if (draws[0]) ULTIMOS.powerball = { fecha: draws[0].f, numeros: `${draws[0].n.slice(0, 5).map(dos).join(' ')} · Powerball ${dos(draws[0].n[5])}` };
   return `<section class="mb-8" id="historial-oficial">
 <h2 class="text-xl font-semibold text-cyan-400 mb-3">Últimos resultados oficiales y prueba de azar</h2>
 ${tablaSorteos(ult, ['Fecha', 'Números (1–69)', 'Powerball'], 'Últimos 12 sorteos en el conjunto oficial.')}
@@ -245,6 +250,7 @@ async function pick10() {
   const cnt = Array(80).fill(0);
   draws.forEach((d) => d.n.forEach((x) => cnt[x - 1]++));
   const ult = draws.slice(0, 10).map((d) => [d.f, d.n.map((x) => String(x).padStart(2, '0')).join(' ')]);
+  if (draws[0]) ULTIMOS.pick10 = { fecha: draws[0].f, numeros: draws[0].n.map(dos).join(' ') };
   return `<section class="mb-8" id="historial-oficial">
 <h2 class="text-xl font-semibold text-cyan-400 mb-3">Últimos resultados oficiales y prueba de azar</h2>
 ${tablaSorteos(ult, ['Fecha', '20 números sorteados (1–80)'], 'Últimos 10 sorteos en el conjunto oficial.')}
@@ -266,6 +272,7 @@ async function take5() {
   }
   const cuenta = (arr) => { const c = Array(39).fill(0); arr.forEach((d) => d.n.forEach((x) => c[x - 1]++)); return c; };
   const ult = rows.slice(0, 10).map((r) => [fecha(r.draw_date), r.midday_winning_numbers || '—', r.evening_winning_numbers || '—']);
+  if (rows[0]) ULTIMOS.take5 = { fecha: fecha(rows[0].draw_date), numeros: `Mediodía ${rows[0].midday_winning_numbers || '—'} · Noche ${rows[0].evening_winning_numbers || '—'}` };
   return `<section class="mb-8" id="historial-oficial">
 <h2 class="text-xl font-semibold text-cyan-400 mb-3">Últimos resultados oficiales y prueba de azar</h2>
 ${tablaSorteos(ult, ['Fecha', 'Mediodía', 'Noche'], 'Últimos 10 días en el conjunto oficial.')}
@@ -304,6 +311,7 @@ ${TABLA(['Tipo de número', `Observado en ${arr.length} sorteos`, 'Esperado (cá
     bloques += `<p class="text-gray-300 text-sm mb-1">Frecuencia de cada dígito por posición:</p>${pos}</ul>`;
   }
   const ult = rows.slice(0, 10).map((r) => [fecha(r.draw_date), r.midday_win_4 || '—', r.evening_win_4 || '—']);
+  if (rows[0]) ULTIMOS.win4 = { fecha: fecha(rows[0].draw_date), numeros: `Mediodía ${rows[0].midday_win_4 || '—'} · Noche ${rows[0].evening_win_4 || '—'}` };
   return `<section class="mb-8" id="historial-oficial">
 <h2 class="text-xl font-semibold text-cyan-400 mb-3">Últimos resultados oficiales y prueba de azar</h2>
 ${tablaSorteos(ult, ['Fecha', 'Win 4 mediodía', 'Win 4 noche'], 'Últimos 10 días en el conjunto oficial.')}
@@ -324,6 +332,7 @@ async function millionaireForLife() {
   const blancos = Array(58).fill(0), bolas = Array(5).fill(0);
   for (const d of draws) { d.n.forEach((x) => blancos[x - 1]++); bolas[d.b - 1]++; }
   const ult = draws.slice(0, 12).map((d) => [d.f, d.n.map((x) => String(x).padStart(2, '0')).join(' '), String(d.b)]);
+  if (draws[0]) ULTIMOS.millionaireforlife = { fecha: draws[0].f, numeros: `${draws[0].n.map(dos).join(' ')} · Millionaire Ball ${draws[0].b}` };
   const desde = draws.length ? draws[draws.length - 1].f : 'sin datos';
   return `<section class="mb-8" id="historial-oficial">
 <h2 class="text-xl font-semibold text-cyan-400 mb-3">Últimos resultados oficiales y prueba de azar</h2>
@@ -350,6 +359,8 @@ async function megaMillions() {
     n: String(r.winning_numbers || '').trim().split(/\s+/).map(Number),
     b: Number(r.mega_ball),
   })).filter((d) => d.n.length === 5 && d.n.every((x) => x >= 1 && x <= 70) && d.b >= 1 && d.b <= 24);
+  // El último registro es oficial aunque el conjunto tenga huecos; la tabla de la portada muestra su fecha.
+  if (draws[0]) ULTIMOS.megamillions = { fecha: draws[0].f, numeros: `${draws[0].n.map(dos).join(' ')} · Mega Ball ${dos(draws[0].b)}` };
   const completo = esperados > 0 && draws.length >= esperados * 0.95;
   if (!completo) {
     return `<section class="mb-8" id="historial-oficial">
@@ -410,6 +421,12 @@ if (!SIN_RED) {
       console.error(`ERROR historial ${id}: ${e.message} (se deja la versión anterior)`);
       process.exitCode = 1;
     }
+  }
+  // Portada: solo si hay al menos un juego; si todo falló, queda la tabla anterior con su fecha.
+  const portada = bloqueUltimosSorteos(ULTIMOS, HOY);
+  if (portada) {
+    reemplazarRegion('index.html', 'ultimos-sorteos', portada);
+    console.log(`ok portada: ${Object.keys(ULTIMOS).join(', ')}`);
   }
 }
 console.log('ok probabilidades', Object.keys(PROB).join(', '));
